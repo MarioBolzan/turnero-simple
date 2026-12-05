@@ -1,36 +1,57 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Turnero Unipersonal
 
-## Getting Started
+Perfil profesional tipo *bio-link* + reserva de turnos online para un profesional independiente
+(peluquería, barbería, estética, manicura, psicología, masajes, consultorio particular…).
+Una única agenda y un único dueño.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui · Lucide · Supabase (`@supabase/supabase-js` + `@supabase/ssr`).
+
+## Arranque rápido (modo demo, sin claves)
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Vista pública: `http://localhost:3000/`
+- Panel del dueño: `http://localhost:3000/admin` → botón **“Ingreso rápido demo”**
+  - Email: `admin@demo.com` · Contraseña: `demo1234`
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Mientras `.env.local` tenga los placeholders, la app corre en **modo demo**: los datos se precargan
+(perfil “Valentina Sosa — Estética & Cuidado Personal”, 5 servicios, horarios Lun–Sáb con horario
+cortado, 6 turnos para hoy y el próximo día hábil, notas de clientes) y se guardan en `localStorage`.
+Desde *Marca → Restaurar datos de ejemplo* se vuelve al estado inicial.
+Las pestañas se sincronizan: si reservás en `/` el turno aparece en `/admin`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Conectar Supabase (producción)
 
-## Learn More
+1. Creá un proyecto en Supabase y ejecutá completo `supabase/schema.sql` en el SQL Editor
+   (tablas, trigger anti‑solapamiento, funciones RPC, RLS y seed).
+2. Creá tu usuario en *Authentication → Users* y vinculalo como dueño:
+   ```sql
+   update public.perfil set owner_id = (select id from auth.users where email = 'tu@email.com');
+   ```
+3. Completá `.env.local` con `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   y reiniciá `npm run dev`. (Con `NEXT_PUBLIC_DEMO_MODE=true` se fuerza el modo demo.)
 
-To learn more about Next.js, take a look at the following resources:
+Seguridad: el público sólo lee perfil, servicios activos, franjas y bloqueos. Para ver disponibilidad
+usa la RPC `horarios_ocupados` (sin datos personales) y reserva con `reservar_turno`, que valida jornada,
+bloqueos y solapamiento en el servidor. Turnos y notas sólo los ve/edita el dueño (`es_duenio()`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Reglas de negocio
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Disponibilidad = franjas del día de la semana (0, 1 o 2 → horario cortado) − bloqueos − turnos no cancelados,
+  según la duración exacta del servicio, en pasos de 15 min.
+- Solapamiento: `inicio_nuevo < fin_existente AND fin_nuevo > inicio_existente` (cliente y trigger en la base).
+- Estados del turno: Pendiente · Confirmado · Completado · Ausente · Cancelado (libera el horario).
+- Estados de pago: Pendiente · Señado (% configurable) · Pagado.
 
-## Deploy on Vercel
+## Estructura
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/app/page.tsx                 Vista pública (perfil + reserva en 3 pasos + comprobante)
+src/app/admin/…                  Agenda, servicios, horarios/bloqueos, clientes, configuración, login
+src/lib/availability.ts          Motor de disponibilidad
+src/lib/store.tsx · adapter.ts   Estado + capa de datos (demo localStorage / Supabase)
+supabase/schema.sql              Esquema, RLS y seed
+```
